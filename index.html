@@ -112,10 +112,16 @@ const plan=(late)=>{quiet();const e=active(),d=e-now();if(!ctx||!e||(d<=0&&!late
  if(d>WARN)beep(ring-WARN/1000,660,.4);
  if(ton){const o=ctx.createBufferSource();o.buffer=ton;o.connect(ctx.destination);o.start(ring);osc.push(o)}
  else beep(ring,988,.6)};
-const sound=()=>{try{if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();
+// Safari hält den Ton beim Sperren oder Tabwechsel an ("suspended"/"interrupted"): wieder aufwecken
+const wake=()=>{if(ctx&&ctx.state!=='running')ctx.resume().then(()=>plan()).catch(()=>{})};
+const sound=()=>{try{if(!ctx){
+  // iPhone/iPad: wie Medienton behandeln, sonst bleibt er im Safari bei Stummschaltung lautlos
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
   ctx.decodeAudioData(Uint8Array.from(atob(TON),c=>c.charCodeAt(0)).buffer).then(x=>{ton=x;plan()}).catch(()=>{})}
- plan();if(ctx.state!=='running')ctx.resume().then(()=>plan()).catch(()=>{})}catch{}};
-const late=()=>{if(ctx&&ring>ctx.currentTime+.5)plan(true)};
+ plan();wake()}catch{}};
+const late=()=>{if(!ctx)return;const off=ctx.state!=='running';
+ if(off||ring>ctx.currentTime+.5)plan(true);if(off)ctx.resume().catch(()=>{})};
 const show=()=>{if(mode!=='move')return;const s=Math.ceil(left/1000),t=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),done=!left;
  $('time').textContent=t;$('wedge').setAttribute('stroke-dasharray',`${left/1000} 601`);
  $('hand').setAttribute('transform',`rotate(${left/600000*360} 150 150)`);
@@ -185,8 +191,8 @@ addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.ta
  else if(mode==='move'&&e.key.toLowerCase()==='r')reset()});
 const beat=()=>mode==='move'?tick():step();
 // Nach einem Neuladen darf Ton erst nach der ersten Berührung spielen
-addEventListener('pointerdown',()=>{if(!ctx&&active())sound()});
-document.addEventListener('visibilitychange',beat);setInterval(beat,100);
+addEventListener('pointerdown',()=>{if(!active())return;if(ctx)wake();else sound()});
+document.addEventListener('visibilitychange',()=>{beat();if(!document.hidden&&active())wake()});setInterval(beat,100);
 hot?.snapshot(()=>({min,left,end,mode,g}));
 const boot=d=>{if(d?.min)({min,left,end,mode='move',g=g}=d);over=g.on&&g.end>0&&g.end<=now();view();beat()};
 hot?.ready?hot.ready(boot):boot(hot?.data);
